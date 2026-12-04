@@ -1,0 +1,533 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>코인 신호 · 바이비트</title>
+<script src="https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
+<script src="signals.js"></script>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #0e1014; --panel: #161a21; --panel2: #1d222b; --line: #262c37; --grid: #181c23;
+    --text: #eceef3; --muted: #9aa2b4; --faint: #636b7e;
+    --up: #f04452; --down: #3182f6;          /* 가격·손익: 상승 빨강, 하락 파랑 */
+    --long: #00b894; --short: #e09a10;       /* 롱 청록, 숏 호박 */
+    --warn: #f5b82e;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font-size: 15px; line-height: 1.5;
+    font-family: -apple-system, "Pretendard", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif; }
+  input, select, button { font: inherit; color: var(--text); }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 0 20px; }
+  .num { font-variant-numeric: tabular-nums; }
+  .pos { color: var(--up); } .neg { color: var(--down); }
+  .muted { color: var(--muted); } .faint { color: var(--faint); }
+
+  /* 상단 */
+  header { position: sticky; top: 0; z-index: 10; background: rgba(14,16,20,.94); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
+  .top { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; padding: 12px 0; }
+  h1 { font-size: 18px; margin: 0; font-weight: 800; letter-spacing: -.3px; }
+  .pill { display: inline-flex; align-items: center; gap: 7px; padding: 5px 12px; border-radius: 999px; font-size: 13px; font-weight: 700;
+    background: color-mix(in srgb, var(--c, var(--faint)) 16%, transparent); }
+  .pill::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--c, var(--faint)); }
+  .set { display: flex; gap: 14px; align-items: center; margin-left: auto; flex-wrap: wrap; }
+  .set label { color: var(--muted); font-size: 13px; display: flex; align-items: center; gap: 6px; }
+  .set input, .set select { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 9px; }
+  #cap { width: 120px; text-align: right; }
+  #status { color: var(--faint); font-size: 12px; width: 100%; }
+
+  section { margin: 26px 0; }
+  h2 { font-size: 13px; color: var(--muted); font-weight: 700; letter-spacing: .3px; margin: 0 0 12px; }
+  h2 b { color: var(--text); font-size: 20px; letter-spacing: -.3px; margin-right: 8px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 20px; }
+
+  /* 오늘 할 일 */
+  .todo { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  @media (max-width: 880px) { .todo { grid-template-columns: 1fr; } }
+  .coinhead { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+  .coinhead .nm { font-size: 18px; font-weight: 800; }
+  .coinhead .px { font-size: 18px; font-weight: 700; margin-left: auto; }
+  .coinhead .chg { font-size: 13px; }
+  .action { margin: 14px 0 4px; font-size: 22px; font-weight: 800; letter-spacing: -.4px; color: var(--c, var(--text)); }
+  .why { color: var(--muted); font-size: 14px; margin-bottom: 14px; }
+  .why b { color: var(--text); }
+  .order { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  .order .r { display: grid; grid-template-columns: 128px 1fr; gap: 10px; padding: 11px 14px; border-top: 1px solid var(--line); align-items: baseline; }
+  .order .r:first-child { border-top: 0; }
+  .order .k { color: var(--muted); font-size: 13px; }
+  .order .v { font-weight: 700; font-size: 16px; }
+  .order .v small { display: block; font-weight: 400; color: var(--faint); font-size: 12px; margin-top: 2px; }
+  .order .r.hl { background: color-mix(in srgb, var(--c, #fff) 9%, transparent); }
+  .order .r.hl .v { font-size: 19px; }
+  .rbar { display: flex; height: 8px; border-radius: 4px; overflow: hidden; margin: 14px 0 6px; background: var(--panel2); }
+  .rbar span { display: block; }
+  .rnote { display: flex; justify-content: space-between; font-size: 12px; color: var(--faint); }
+  .alert { margin-top: 12px; padding: 11px 14px; border-radius: 10px; font-size: 13px; background: rgba(245,184,46,.09); color: #f1cf7a; }
+  .ok { margin-top: 12px; padding: 11px 14px; border-radius: 10px; font-size: 13px; background: var(--panel2); color: var(--muted); }
+
+  /* 기준 */
+  .tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+  @media (max-width: 880px) { .tiles { grid-template-columns: repeat(2, 1fr); } }
+  .tile { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
+  .tile .k { color: var(--muted); font-size: 13px; }
+  .tile .v { font-size: 26px; font-weight: 800; letter-spacing: -.5px; margin-top: 2px; }
+  .tile .s { color: var(--faint); font-size: 12px; margin-top: 4px; }
+
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  @media (max-width: 880px) { .two { grid-template-columns: 1fr; } }
+  ol.rules { margin: 0; padding: 0; list-style: none; counter-reset: r; }
+  ol.rules li { counter-increment: r; display: grid; grid-template-columns: 30px 1fr; gap: 4px; padding: 10px 0; border-top: 1px solid var(--line); }
+  ol.rules li:first-child { border-top: 0; padding-top: 0; }
+  ol.rules li::before { content: counter(r); width: 22px; height: 22px; border-radius: 50%; background: var(--panel2); color: var(--muted);
+    display: grid; place-items: center; font-size: 12px; font-weight: 800; }
+  ol.rules b { color: var(--text); }
+  ol.rules span { color: var(--muted); font-size: 14px; }
+
+  .goal .bar { height: 12px; border-radius: 6px; background: var(--panel2); overflow: hidden; margin: 12px 0 6px; }
+  .goal .bar span { display: block; height: 100%; background: linear-gradient(90deg, #00b894, #3fd6b4); }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th { text-align: left; color: var(--faint); font-weight: 600; font-size: 12px; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  td { padding: 9px 10px; border-bottom: 1px solid var(--grid); font-variant-numeric: tabular-nums; }
+  td.rt, th.rt { text-align: right; }
+
+  /* 차트 */
+  .tabs { display: inline-flex; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 3px; gap: 2px; }
+  .tabs button { background: none; border: 0; border-radius: 7px; padding: 6px 14px; color: var(--muted); cursor: pointer; font-weight: 600; }
+  .tabs button.on { background: #2a3140; color: var(--text); }
+  #chart { height: 480px; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; margin-top: 10px; position: relative; }
+  .legend { position: absolute; left: 12px; top: 10px; z-index: 3; pointer-events: none; font-size: 12px; color: var(--muted); display: flex; gap: 14px; flex-wrap: wrap; }
+  .sw { display: inline-block; width: 16px; border-top: 2px solid; vertical-align: middle; margin-right: 5px; }
+  .sw.d { border-top-style: dashed; }
+  details { margin-top: 10px; }
+  details summary { cursor: pointer; color: var(--muted); font-weight: 700; font-size: 14px; }
+  .small { font-size: 13px; color: var(--muted); line-height: 1.7; }
+  .small b { color: var(--text); }
+  footer { color: var(--faint); font-size: 12px; padding: 20px 0 40px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap top">
+    <h1>코인 신호 · 바이비트</h1>
+    <span class="pill" id="regime">시장 국면 —</span>
+    <div class="set">
+      <label>내 잔고 <input id="cap" inputmode="numeric"> USDT</label><span class="faint" id="fx" style="font-size:12px"></span>
+      <label>배수 <select id="lev"><option>1</option><option>1.5</option><option>2</option><option selected>3</option><option>4</option></select> 배</label>
+    </div>
+    <div id="status">불러오는 중…</div>
+  </div>
+</header>
+
+<main class="wrap">
+  <!-- 1. 오늘 할 일 -->
+  <section>
+    <h2><b>지금 할 일 · 4시간 규칙</b>4시간봉이 마감될 때마다(한국 1·5·9·13·17·21시) 판단 · 알림이 오면 이 페이지를 열어 그대로 하면 됩니다</h2>
+    <div class="alert" id="levwarn" style="display:none;margin:0 0 12px"></div>
+    <div class="todo" id="todo">
+      <div class="card"><div class="muted">계산 중…</div></div>
+      <div class="card"><div class="muted">계산 중…</div></div>
+    </div>
+    <h2 style="margin-top:22px"><b>지금 할 일 · EMA 규칙</b>일봉 10일 EMA와 30일 EMA 교차 · 하루 한 번, 일봉이 마감되는 한국 오전 9시에 판단</h2>
+    <div class="todo" id="todo2">
+      <div class="card"><div class="muted">계산 중…</div></div>
+      <div class="card"><div class="muted">계산 중…</div></div>
+    </div>
+    <div class="ok" style="margin-top:12px">두 규칙은 따로 움직입니다. 규칙 하나·코인 하나에 <b style="color:var(--text)">잔고의 1/4</b>씩 쓰고, 같은 코인을 두 규칙이 함께 들 수 있습니다.
+      바이비트는 <b style="color:var(--text)">양방향(Hedge) 모드</b>로 두고, 손절은 TP/SL을 <b style="color:var(--text)">부분(Partial)</b>으로 규칙마다 그 수량만큼 겁니다.</div>
+  </section>
+
+  <!-- 2. 손익비 기준 -->
+  <section>
+    <h2><b>손익비 기준 · 4시간 규칙</b>1R = 진입가에서 손절가까지 잃는 돈 · 바이비트 USDT 무기한, 2021.07~2026.12 (175번 거래, 3R 절반 익절 적용, 수수료·펀딩비(연 약 11% 가정)를 뺀 R)</h2>
+    <div class="tiles">
+      <div class="tile"><div class="k">이길 때 평균</div><div class="v pos">+1.8R</div><div class="s">10번 중 4번 꼴로 이김 (37%)</div></div>
+      <div class="tile"><div class="k">질 때 평균</div><div class="v neg">−0.75R</div><div class="s">손절선에 걸려 1R 이하로 끝남 (최악 −1.1R)</div></div>
+      <div class="tile"><div class="k">거래 1번 기대값</div><div class="v">+0.19R</div><div class="s">번 돈 ÷ 잃은 돈(PF) 1.40 · 같은 R 기준</div></div>
+      <div class="tile"><div class="k">익절</div><div class="v">3R에서 절반</div><div class="s">175번 중 31번 닿음 · 나머지 절반은 손절선을 따라 끝까지</div></div>
+    </div>
+    <div class="ok" style="margin-top:10px">
+      진 거래가 이긴 거래보다 많습니다(63%). <b style="color:var(--text)">8번 연속 손절도 과거에 있었던 정상 범위</b>이고, 2021년 하반기처럼 손해(−4.4R)로 끝난 구간도 있었습니다. 이익은 가끔 오는 큰 추세(이긴 거래 상위 10%가 +4R 이상)에서 나옵니다. 3R에 닿으면 절반을 익절해 일부를 먼저 확정합니다.
+      신호는 두 코인 합쳐 한 달에 3번 정도 옵니다.
+    </div>
+    <div class="ok" style="margin-top:10px"><b style="color:var(--text)">EMA 규칙</b>은 121번 거래, 승률 34%, 기대값 +0.28R, PF 1.78이었고(3R 절반 익절 적용, 펀딩비 뺀 R) 신호는 한 달에 2번 정도입니다. 12번 연속 손절도 과거에 있었습니다. 고를 때 쓰지 않은 다른 코인 8개에서는 평균 +0.20R이었지만 SOL·LTC는 본전 수준이었습니다(validation/pfcheck).
+      두 규칙은 버는 시기가 달라서(월별 손익 상관 0.16), 반씩 나눠 쓰면 2021~2026년 매년 플러스였습니다.</div>
+  </section>
+
+  <!-- 3. 약속 + 목표 -->
+  <section class="two">
+    <div class="card">
+      <h2><b>약속</b>뇌동매매를 막는 10가지</h2>
+      <ol class="rules">
+        <li><div><b>알림이 오면, 볼 수 있을 때 바로 들어갑니다.</b> <span>12시간 안이면 늦어도 괜찮습니다(검증: 바로·4·8·12시간 뒤 모두 비슷). 12시간이 지났으면 그 신호는 건너뜁니다.</span></div></li>
+        <li><div><b>진입은 시장가, 손절(SL)은 반드시 같이 겁니다.</b> <span>손절 없는 포지션은 만들지 않습니다.</span></div></li>
+        <li><div><b>알림 없이 들어가지 않습니다.</b> <span>"곧 넘을 것 같다"는 신호가 아닙니다. 4시간봉이 기준선 너머에서 마감해야, EMA는 일봉이 교차한 채로 마감해야 신호입니다.</span></div></li>
+        <li><div><b>손절가는 올리기만 합니다</b> <span>(숏은 내리기만). 수정 알림이 오면 볼 수 있을 때 고칩니다. 못 고쳐도 걸린 손절이 지켜 줍니다.</span></div></li>
+        <li><div><b>익절은 3R에서 절반만.</b> <span>진입할 때 익절가(TP)를 손절폭의 3배 거리에, 수량의 절반만 부분(Partial)으로 걸어 둡니다. 나머지 절반은 손절선에 걸릴 때까지 둡니다(EMA 규칙은 반대 교차 정리 알림이 오면 남은 수량을 정리). 절반이 익절되면 그 규칙의 손절 수량을 남은 절반으로 줄입니다.</span></div></li>
+        <li><div><b>정한 배수를 바꾸지 않습니다.</b> <span>졌다고 키우지 않고, 이겼다고 키우지 않습니다. 수량은 그때 잔고로 계산합니다.</span></div></li>
+        <li><div><b>손절된 뒤 바로 다시 들어가지 않습니다.</b> <span>다음 알림을 기다립니다.</span></div></li>
+        <li><div><b>두 규칙을 섞지 않습니다.</b> <span>규칙마다 수량과 손절을 따로 겁니다. 한 규칙이 손절됐다고 다른 규칙 포지션을 정리하지 않습니다.</span></div></li>
+        <li><div><b>뉴스·커뮤니티·다른 코인을 보고 매매하지 않습니다.</b> <span>판단은 이 규칙 하나로만 합니다.</span></div></li>
+        <li><div><b>규칙을 바꾸고 싶으면 주말에, 기록을 보고 정합니다.</b> <span>손절 직후나 급등 중에는 바꾸지 않습니다.</span></div></li>
+      </ol>
+    </div>
+    <div class="card goal">
+      <h2><b>목표</b>1억 → 10억 → 50억</h2>
+      <div id="goal"></div>
+      <table style="margin-top:14px">
+        <thead><tr><th>배수 (두 규칙, 2021.07~)</th><th class="rt">연 수익</th><th class="rt">최대 낙폭</th><th class="rt">5.4년 뒤</th></tr></thead>
+        <tbody>
+          <tr><td>1배</td><td class="rt">+17%</td><td class="rt">−17%</td><td class="rt">2.3배</td></tr>
+          <tr><td>2배</td><td class="rt">+33%</td><td class="rt">−31%</td><td class="rt">4.8배</td></tr>
+          <tr style="background:rgba(0,184,148,.08)"><td><b>3배</b></td><td class="rt">+49%</td><td class="rt">−44%</td><td class="rt">8.8배</td></tr>
+          <tr><td>4배</td><td class="rt">+64%</td><td class="rt">−55%</td><td class="rt">14.6배</td></tr>
+          <tr><td>5배</td><td class="rt">+77%</td><td class="rt">−64%</td><td class="rt">21.9배</td></tr>
+        </tbody>
+      </table>
+      <p class="small" style="margin:10px 0 0">두 규칙 × 두 코인에 잔고의 1/4씩, 3R 절반 익절을 적용했습니다. 바이비트 가격, 비용 편도 0.1%, 펀딩비는 4시간 규칙 연 약 11%·EMA 규칙 연 약 11% 가정, 알림 다음 봉 시가에 진입한다고 계산했습니다.
+      <b>낙폭은 거래가 끝난 시점 기준이라 보유 중 낙폭은 더 깊을 수 있습니다.</b> 3배로 2021년 하반기 +18%, 2022년 +15%, 2023년 +47%, 2024년 +42%, 2025년 +39%, 2026년(12.03까지) +125%였습니다.<br>
+      4배는 3배보다 더 벌었지만 낙폭이 11%p 더 깊었습니다. 연 +49%가 이어진다는 가정이면 300만 원에서 1억까지 약 9년입니다. 실제 성적은 과거 검증보다 낮을 가능성이 큽니다.</p>
+    </div>
+  </section>
+
+  <!-- 4. 차트 -->
+  <section>
+    <h2><b>차트</b>바이비트 4시간봉 · 두 규칙대로 했을 때의 거래 (점선 = 20일 최고·최저 기준선, E = EMA 규칙 거래)</h2>
+    <div class="tabs" id="tabs"><button data-k="BTC" class="on">비트코인</button><button data-k="ETH">이더리움</button></div>
+    <div id="chart"><div class="legend" id="legend"></div></div>
+  </section>
+
+  <!-- 5. 최근 거래 -->
+  <section>
+    <h2><b>최근 거래</b>규칙대로 했다면 (두 규칙·두 코인, 최근 순)</h2>
+    <div class="card" style="padding:8px 10px"><table>
+      <thead><tr><th>규칙</th><th>코인</th><th>방향</th><th>진입</th><th>청산</th><th class="rt">진입가</th><th class="rt">청산가</th><th class="rt">결과</th></tr></thead>
+      <tbody id="trades"><tr><td colspan="8" class="muted">계산 중…</td></tr></tbody>
+    </table></div>
+  </section>
+
+  <!-- 6. 규칙과 검증 -->
+  <section>
+    <details class="card">
+      <summary>규칙 원문과 검증 결과 보기</summary>
+      <div class="small" style="margin-top:14px">
+        <b>국면</b> 비트코인과 이 코인이 둘 다 일봉 100일선 이상이면 롱만, 둘 다 아래면 숏만. 엇갈리면 쉼. (마감된 일봉 기준)<br>
+        <b>진입 신호(알림)</b> 4시간봉이 직전 20일(4시간봉 120개) 최고가 위에서 마감하면 롱, 최저가 아래에서 마감하면 숏. 국면과 방향이 맞을 때만. 판단은 한국 1·5·9·13·17·21시 봉 마감 때.<br>
+        <b>진입</b> 알림을 보면 시장가. 12시간이 지났으면 건너뜀.<br>
+        <b>손절</b> 처음엔 체결가 ∓ 2.5×ATR(4시간봉 14개). 봉이 마감될 때마다 '보유 중 최고 종가 − 2.5×ATR'로 올림(내리지 않음). 바이비트 TP/SL로 걸어 둠.<br>
+        <b>크기</b> 규칙 하나·코인 하나에 잔고의 1/4 × 배수 × min(100%, 3.5% ÷ 일봉 하루 변동폭).<br>
+        <b>EMA 규칙</b> 일봉이 마감될 때(한국 오전 9시) 10일 EMA가 30일 EMA를 위로 뚫으면 롱, 아래로 뚫으면 숏(방향 필터 없음). 알림을 보면 시장가, 12시간이 지났으면 건너뜀. 손절은 처음엔 체결가 ∓ (신호 일봉 기준 2.5×ATR14), 일봉 마감마다 '보유 중 최고 종가 − 2.5×ATR'로 옮김. 반대로 교차한 채 일봉이 마감하면 시장가로 정리.<br>
+        <b>바이비트 설정</b> USDT 무기한(BTCUSDT·ETHUSDT), 양방향(Hedge) 모드, 격리 마진, 배수는 위에서 고른 값. 같은 코인을 두 규칙이 같은 방향으로 들면 한 포지션으로 합쳐지므로, 손절은 TP/SL '부분(Partial)'으로 규칙마다 그 수량만큼 겁니다.<br><br>
+        <b>바이비트 검증 (2021.07~2026.12, 비용 편도 0.1%, 실제 펀딩비)</b><br>
+        · 이 단락은 3R 절반 익절을 넣기 전의 기록입니다. 여기 적힌 R과 기대값은 펀딩비를 R에 넣기 전 방식으로 계산했습니다. 펀딩비까지 뺀 같은 기준 숫자는 위쪽 '손익비 기준'을 보세요(validation/pfcheck).<br>
+        · 1배: 거래 181번, 승률 39%, 평균 +1.9R / −0.7R, 기대값 +0.29R, PF 1.53, 연 +12%, 최대 낙폭 −24%.<br>
+        · 연도별 R 합계: 2021 −4.3 · 2022 +8.3 · 2023 +6.8 · 2024 +12.6 · 2025 +10.5 · 2026 +19.3.<br>
+        · 알림 후 진입이 늦어져도: 바로 PF 1.53, 4시간 뒤 1.67, 8시간 뒤 1.65, 12시간 뒤 1.63, 밤 알림을 아침 9시에 처리 1.55.<br>
+        · EMA 규칙: 거래 121번, 승률 39%, 기대값 +0.36R, PF 2.05. 다른 코인 8개(SOL·XRP·DOGE·BNB·ADA·LINK·AVAX·LTC)에서는 평균 +0.24R이었지만, 펀딩비를 빼면 +0.20R이고 SOL·LTC는 본전 수준입니다(validation/pfcheck). 지표 60가지를 비교해 고른 것이라 실제 성적은 이보다 낮을 수 있습니다(validation/indicators).<br>
+        · 이전 규칙(하루 한 번 예약 주문)은 바이비트에서 PF 1.37, 4배 연 +7%로 더 나빴습니다. 반대로 빗썸 원화 데이터에서는 예약 주문 쪽이 나았습니다. 데이터마다 결과가 뒤집혔다는 건, 두 방식의 차이가 크지 않고 우연이 섞여 있을 수 있다는 뜻입니다.<br><br>
+        <b>주의</b> 과거 데이터 검증이며 앞으로의 수익을 보장하지 않습니다. 바이비트는 국내 미신고 해외 거래소라 접속·입출금 제한과 세금 신고 문제가 있을 수 있습니다.
+      </div>
+    </details>
+  </section>
+  <footer>과거 데이터 검증이며 수익을 보장하지 않습니다 · 시세: 바이비트 공개 API (환율: 빗썸 USDT 원화가) · 차트: TradingView Lightweight Charts</footer>
+</main>
+
+<script>
+(() => {
+  const API = 'https://api.bybit.com/v5/market', LC = LightweightCharts, $ = id => document.getElementById(id);
+  const COINS = ['BTC', 'ETH'], NAME = { BTC: '비트코인', ETH: '이더리움' };
+  const C = { long: '#00b894', short: '#e09a10', up: '#f04452', down: '#3182f6', ma: '#8a92a5', emaF: '#f5c542', emaS: '#b07cff', grid: '#181c23', line: '#262c37', text: '#9aa2b4' };
+  const SYM = { BTC: 'BTCUSDT', ETH: 'ETHUSDT' }, QSTEP = { BTC: 0.001, ETH: 0.01 };
+  const state = { daily: {}, h4: {}, sys: {}, dc: {}, ema: {}, tick: {}, coin: 'BTC', fx: null };
+
+  // ---------- 숫자 ----------
+  const dec = p => { p = Math.abs(p); return p >= 10000 ? 1 : p >= 1 ? 2 : 4; };
+  const num = p => p == null || !isFinite(p) ? '—' : p.toLocaleString('ko-KR', { minimumFractionDigits: dec(p), maximumFractionDigits: dec(p) });
+  const won = x => x == null || !isFinite(x) ? '—' : Math.round(x).toLocaleString('ko-KR') + '원';
+  const krw = x => { const a = Math.abs(x); const s = a >= 1e8 ? (a / 1e8).toFixed(a >= 1e9 ? 1 : 2) + '억' : a >= 1e4 ? Math.round(a / 1e4).toLocaleString('ko-KR') + '만' : Math.round(a).toLocaleString('ko-KR'); return (x < 0 ? '−' : '') + s + '원'; };
+  const usd = x => (x < 0 ? '−' : '') + Math.round(Math.abs(x)).toLocaleString('ko-KR') + ' USDT';
+  const man = x => usd(x) + (state.fx ? ` <span class="faint" style="font-weight:400">(약 ${krw(Math.abs(x) * state.fx)})</span>` : '');
+  const pct = (x, d = 1) => x == null || !isFinite(x) ? '—' : (x > 0 ? '+' : x < 0 ? '−' : '') + Math.abs(x * 100).toFixed(d) + '%';
+  const rr = x => (x >= 0 ? '+' : '−') + Math.abs(x).toFixed(1) + 'R';
+  const cls = x => x > 0 ? 'pos' : x < 0 ? 'neg' : '';
+  const z = n => String(n).padStart(2, '0');
+  const fmt = t => { const d = new Date(t * 1000); return `${z(d.getUTCMonth() + 1)}.${z(d.getUTCDate())} ${z(d.getUTCHours())}:00`; };
+  const fmtD = t => { const d = new Date(t * 1000); return `${d.getUTCFullYear() % 100}.${z(d.getUTCMonth() + 1)}.${z(d.getUTCDate())}`; };
+  const dayOf = t => new Date(t * 1000).toISOString().slice(0, 10);
+  const nowKst = () => Date.now() / 1000 + 9 * 3600;
+
+  // ---------- 설정 ----------
+  const cap = () => +(localStorage.getItem('sig.capUsdt') || 2000);
+  const lev = () => +(localStorage.getItem('sig.lev') || 3);
+  $('cap').value = cap().toLocaleString('ko-KR');
+  $('lev').value = String(lev());
+  $('cap').addEventListener('change', e => { const v = +e.target.value.replace(/[^0-9]/g, ''); if (v > 0) localStorage.setItem('sig.capUsdt', v); e.target.value = cap().toLocaleString('ko-KR'); render(); });
+  $('lev').addEventListener('change', e => { localStorage.setItem('sig.lev', e.target.value); render(); });
+
+  // ---------- 데이터 ----------
+  async function getJSON(url) {
+    for (let t = 0; ; t++) { const r = await fetch(url); if (r.ok) return r.json(); if (t >= 2) throw new Error('시세 서버 응답 ' + r.status); await new Promise(s => setTimeout(s, 700 * (t + 1))); }
+  }
+  // 바이비트 캔들 → 시간은 한국시간으로 옮긴 초 (차트가 한국시간으로 보이게)
+  async function candles(sym, interval) {
+    const j = await getJSON(`${API}/kline?category=linear&symbol=${sym}&interval=${interval}&limit=1000`);
+    if (j.retCode !== 0) throw new Error('바이비트 응답: ' + j.retMsg);
+    return j.result.list.map(x => ({ time: +x[0] / 1000 + 9 * 3600, open: +x[1], high: +x[2], low: +x[3], close: +x[4] })).sort((a, b) => a.time - b.time);
+  }
+  async function tickers() {
+    const j = await getJSON(`${API}/tickers?category=linear`);
+    for (const k of COINS) { const x = j.result.list.find(y => y.symbol === SYM[k]); if (x) state.tick[k] = { price: +x.lastPrice, chg: +x.price24hPcnt, funding: +x.fundingRate }; }
+    try { const f = await getJSON('https://api.bithumb.com/v1/ticker?markets=KRW-USDT'); state.fx = f[0].trade_price; } catch (e) {}
+  }
+  // 일봉: 날짜 → { up: 종가 ≥ 100일선, atrp, ma }  (마감된 일봉만 사용)
+  function dailyInfo(c) {
+    const ma = Signals.sma(c.map(x => x.close), 100), at = Signals.atr(c, 14), info = new Map();
+    c.forEach((x, i) => info.set(dayOf(x.time - 9 * 3600), { up: ma[i] == null ? null : x.close >= ma[i], ratio: ma[i] == null ? null : x.close / ma[i] - 1, atrp: at[i] == null ? null : at[i] / x.close, ma: ma[i] }));
+    return info;
+  }
+  // 4시간봉(한국시간 초) → 그 봉이 마감될 때 이미 마감된 마지막 바이비트 일봉(UTC 날짜)
+  const dayKey = t => dayOf(Math.floor((t - 9 * 3600 + 14400) / 86400) * 86400 - 86400);
+
+  async function load() {
+    $('status').textContent = '불러오는 중…';
+    const [dB, dE, hB, hE] = await Promise.all([
+      candles('BTCUSDT', 'D'), candles('ETHUSDT', 'D'), candles('BTCUSDT', '240'), candles('ETHUSDT', '240'), tickers()]);
+    const doneD = c => c.filter(x => x.time + 86400 <= nowKst()); // 마감된 일봉만
+    state.daily = { BTC: dailyInfo(doneD(dB)), ETH: dailyInfo(doneD(dE)) };
+    state.dc = { BTC: doneD(dB), ETH: doneD(dE) };
+    for (const k of COINS) state.ema[k] = Signals.emaCrossSystem(state.dc[k], { fast: 10, slow: 30, k: 2.5, cost: 0.001, fundPerBar: 0.0003 });
+    const done = c => c.filter(x => x.time + 14400 <= nowKst()); // 마감된 4시간봉만
+    state.h4 = { BTC: done(hB), ETH: done(hE) };
+    for (const k of COINS) {
+      const d = state.h4[k], me = state.daily[k], bt = state.daily.BTC;
+      state.sys[k] = Signals.alertSystem(d, {
+        regimeAt: i => { const a = bt.get(dayKey(d[i].time))?.up, b = me.get(dayKey(d[i].time))?.up;
+          return a == null || b == null ? 0 : a && b ? 1 : !a && !b ? -1 : 0; },
+        sizeAt: i => { const a = me.get(dayKey(d[i].time))?.atrp; return a ? Math.min(1, 0.035 / a) : 1; },
+        fundPerBar: Signals.RESTING.fundPerDay / 6, cost: 0.001,
+      });
+    }
+    render(); drawChart();
+    const last = state.h4.BTC[state.h4.BTC.length - 1];
+    $('status').textContent = `마지막 마감 봉 ${fmt(last.time + 14400)} 기준 · ${new Date().toLocaleTimeString('ko-KR')} 갱신 · 1분마다 자동`;
+  }
+  async function refreshTick() {
+    try { await tickers(); render(); } catch (e) {}
+  }
+
+  // ---------- 오늘 할 일 ----------
+  const halfQ = (k, q) => Math.floor(q / 2 / QSTEP[k] + 1e-9) * QSTEP[k];
+  function card(k) {
+    const s = state.sys[k], d = state.h4[k], L = d.length - 1, p = s.plan, t = state.tick[k];
+    const price = t ? t.price : d[L].close, part = cap() / 4, L4 = lev();
+    const head = `<div class="coinhead"><span class="nm">${NAME[k]}</span><span class="faint">${k}</span>
+      <span class="px num">${num(price)}</span><span class="chg ${cls(t?.chg)}">${t ? pct(t.chg, 2) : ''}</span></div>`;
+    const row = (k2, v, sub = '', hl = false) => `<div class="r${hl ? ' hl' : ''}"><span class="k">${k2}</span><span class="v num">${v}${sub ? `<small>${sub}</small>` : ''}</span></div>`;
+    const dirName = dir => dir > 0 ? '롱' : '숏', col = dir => dir > 0 ? C.long : C.short;
+    const nextClose = () => { const tc = d[L].time + 14400 * 2; return fmt(tc); };
+    const qtyOf = (size, px) => Math.floor(part * L4 * size / px / QSTEP[k]) * QSTEP[k];
+
+    if (p.type === 'none') {
+      return `<div class="card">${head}<div class="action" style="--c:var(--faint)">쉬기</div>
+        <div class="why">비트코인과 ${NAME[k]}의 100일선 방향이 엇갈립니다. 이럴 때는 신호가 나오지 않고, 새로 들어가지 않습니다.</div>
+        <div class="ok">할 일 없음. 방향이 같아지면 이 칸에 기준선이 뜹니다.</div></div>`;
+    }
+
+    if (p.type === 'watch') {
+      const dir = p.dir, dist = p.lv / price - 1, sl = p.lv - dir * p.stopDist, qty = qtyOf(p.size, p.lv);
+      const notional = qty * p.lv, R1 = notional * (p.stopDist / p.lv + 0.002);
+      return `<div class="card">${head}
+        <div class="action" style="--c:${col(dir)}">알림 기다리기 (${dirName(dir)}만)</div>
+        <div class="why">시장 국면이 <b>${dir > 0 ? '상승' : '하락'}</b>입니다. 4시간봉이 아래 기준선 ${dir > 0 ? '<b>위에서</b>' : '<b>아래에서</b>'} 마감하면 알림이 옵니다. 그때 시장가로 들어갑니다.</div>
+        <div class="order" style="--c:${col(dir)}">
+          ${row('기준선', `${num(p.lv)}`, `지금가보다 ${pct(dist)} · 20일 ${dir > 0 ? '최고가' : '최저가'} · 봉 마감 가격으로 판단 (꼬리만 닿으면 아님)`, true)}
+          ${row('들어가면 손절', `진입가 ${dir > 0 ? '−' : '+'} ${num(p.stopDist)}`, `지금 기준이면 약 ${num(sl)} · ATR의 2.5배 (${pct(p.stopDist / p.lv)})`)}
+          ${row('예상 수량', `${qty.toFixed(k === 'BTC' ? 3 : 2)} ${k}`, `포지션 ${man(notional)} = 잔고 1/4 ${man(part)} × ${L4}배 × 비중 ${Math.round(p.size * 100)}%`)}
+          ${row('손절되면 (1R)', `<span class="neg">−${man(R1)}</span>`, `잔고의 ${(R1 / cap() * 100).toFixed(1)}%`)}
+        </div>
+        <div class="ok">다음 판단: ${nextClose()} 봉 마감. 바이비트에 미리 걸어 둘 주문은 없습니다.</div>
+      </div>`;
+    }
+
+    if (p.type === 'enter') {
+      const dir = p.dir, sl = price - dir * p.stopDist, qty = qtyOf(p.size, price), notional = qty * price;
+      const R1 = notional * (p.stopDist / price + 0.002), liq = price * (1 - dir * (1 / L4 - 0.005));
+      return `<div class="card">${head}
+        <div class="action" style="--c:${col(dir)}">🔔 ${dirName(dir)} 진입 — 지금 시장가</div>
+        <div class="why">${fmt(d[p.sigI].time + 14400)}에 마감한 4시간봉이 20일 ${dir > 0 ? '최고가를 넘었습니다' : '최저가를 깼습니다'}. 알림을 본 지금 시장가로 들어가고 손절을 함께 겁니다. <b>12시간이 지났으면 건너뜁니다.</b></div>
+        <div class="order" style="--c:${col(dir)}">
+          ${row('주문', `시장가 ${dir > 0 ? '매수(롱)' : '매도(숏)'}`, `바이비트 ${SYM[k]} → 시장가 → TP/SL 체크 → 손절가 입력`)}
+          ${row('수량', `${qty.toFixed(k === 'BTC' ? 3 : 2)} ${k}`, `포지션 ${man(notional)} = 잔고 1/4 ${man(part)} × ${L4}배 × 비중 ${Math.round(p.size * 100)}%`, true)}
+          ${row('손절가 (SL)', `체결가 ${dir > 0 ? '−' : '+'} ${num(p.stopDist)}`, `지금가로 체결되면 ${num(sl)} · 청산가 약 ${num(liq)}보다 안쪽`, true)}
+          ${row('손절되면 (1R)', `<span class="neg">−${man(R1)}</span>`, `잔고의 ${(R1 / cap() * 100).toFixed(1)}% · 수수료 포함`)}
+          ${row('익절가 (TP)', `체결가 ${dir > 0 ? '+' : '−'} ${num(3 * p.stopDist)}`, `지금가로 체결되면 ${num(price + dir * 3 * p.stopDist)} · 절반 ${(halfQ(k, qty)).toFixed(k === 'BTC' ? 3 : 2)} ${k}만 부분(Partial)으로 · 나머지 절반은 손절가가 4시간마다 따라감`, true)}
+        </div>
+      </div>`;
+    }
+
+    // 보유 중
+    const tr = s.pos, dir = tr.dir, notional = part * L4 * tr.size;
+    const nowR = dir * (price - tr.e) / tr.r1, lockR = dir * (p.stop - tr.e) / tr.r1, moved = p.prevStop != null && p.stop !== p.prevStop;
+    const hf = tr.tpI != null ? 0.5 : 0, mix = x => (hf ? hf * dir * (tr.tpPx / tr.e - 1) : 0) + (1 - hf) * dir * (x / tr.e - 1), pnl = notional * mix(price);
+    const nowRb = mix(price) * tr.e / tr.r1, lockRb = mix(p.stop) * tr.e / tr.r1;
+    return `<div class="card">${head}
+      <div class="action" style="--c:${col(dir)}">${dirName(dir)} 보유 중 — ${moved ? '손절가 옮기기' : '그대로 두기'}</div>
+      <div class="why">${fmt(d[tr.sigI].time + 14400)} 신호, ${fmt(d[tr.i0].time)}에 <b>${num(tr.e)}</b>에 들어간 것으로 계산합니다. ${hf ? '3R에서 절반을 익절했고, 나머지 절반은 손절가에 걸릴 때까지 둡니다.' : '3R에 닿으면 절반 익절, 나머지는 손절가에 걸릴 때까지 둡니다.'}</div>
+      ${p.fresh ? `<div class="alert" style="margin:0 0 12px">아직 안 들어갔고 신호 후 12시간이 안 지났다면: 지금 시장가로 들어가고 손절은 <b>체결가 ${dir > 0 ? '−' : '+'} ${num(p.stopDist)}</b>로 거세요.</div>` : ''}
+      <div class="order" style="--c:${col(dir)}">
+        ${row('손절가 (SL)', `${num(p.stop)}`, moved ? `${num(p.prevStop)} → ${num(p.stop)}으로 ${dir > 0 ? '올리세요' : '내리세요'} (반대로는 절대 옮기지 않기)` : '직전 봉과 같음 — 수정할 것 없음', true)}
+        ${row('익절가 (TP)', hf ? '절반 익절 완료' : num(tr.tp), hf ? `${num(tr.tpPx)}에서 절반 익절 · 손절 수량을 남은 절반으로` : '3R · 수량의 절반만 (부분 익절)')}
+        ${row('지금', `<span class="${cls(nowRb)}">${rr(nowRb)}</span>`, `평가 손익 약 ${man(pnl)} (이 페이지 기준 추정)`)}
+        ${row('손절되면', `<span class="${cls(lockRb)}">${rr(lockRb)}</span>`, lockRb >= 0 ? '이익이 확정된 상태' : '손실로 끝남')}
+      </div>
+      <div class="ok">실제 진입가가 달라도 손절가는 위 숫자를 그대로 씁니다. 손절가 수정 알림이 오면 볼 수 있을 때 고치면 됩니다.</div>
+    </div>`;
+  }
+
+  // ---------- EMA 규칙 카드 ----------
+  function emaCard(k) {
+    const e = state.ema[k], d = state.dc[k], i = d.length - 1, t = state.tick[k];
+    const price = t ? t.price : state.h4[k][state.h4[k].length - 1].close, part = cap() / 4, L4 = lev();
+    const head = `<div class="coinhead"><span class="nm">${NAME[k]}</span><span class="faint">${k} · EMA</span>
+      <span class="px num">${num(price)}</span><span class="chg ${cls(t?.chg)}">${t ? pct(t.chg, 2) : ''}</span></div>`;
+    const row = (k2, v, sub = '', hl = false) => `<div class="r${hl ? ' hl' : ''}"><span class="k">${k2}</span><span class="v num">${v}${sub ? `<small>${sub}</small>` : ''}</span></div>`;
+    const dirName = dir => dir > 0 ? '롱' : '숏', col = dir => dir > 0 ? C.long : C.short;
+    const qtyOf = (size, px) => Math.floor(part * L4 * size / px / QSTEP[k]) * QSTEP[k];
+    const nextJudge = fmt(d[i].time + 86400 * 2);   // 다음 일봉 마감 (한국 오전 9시)
+    const emaRow = `10일 EMA ${num(e.F[i])} · 30일 EMA ${num(e.L[i])}`;
+    if (e.pend) {
+      const dir = e.pend.dir, stopDist = Math.abs(d[i].close - e.pend.stopRef), sl = price - dir * stopDist, qty = qtyOf(e.pend.size, price), notional = qty * price, R1 = notional * (stopDist / price + 0.002);
+      return `<div class="card">${head}
+        <div class="action" style="--c:${col(dir)}">📈 ${dirName(dir)} 진입 — 지금 시장가</div>
+        <div class="why">${fmt(d[i].time + 86400)}에 마감한 일봉에서 10일 EMA가 30일 EMA를 ${dir > 0 ? '위로' : '아래로'} 뚫었습니다. <b>12시간이 지났으면 건너뜁니다.</b></div>
+        <div class="order" style="--c:${col(dir)}">
+          ${row('주문', `시장가 ${dir > 0 ? '매수(롱)' : '매도(숏)'}`, `양방향 모드 · ${dir > 0 ? 'Open Long' : 'Open Short'}`)}
+          ${row('수량', `${qty.toFixed(k === 'BTC' ? 3 : 2)} ${k}`, `포지션 ${man(notional)} = 잔고 1/4 ${man(part)} × ${L4}배 × 비중 ${Math.round(e.pend.size * 100)}%`, true)}
+          ${row('손절가 (SL)', `체결가 ${dir > 0 ? '−' : '+'} ${num(stopDist)}`, `지금가로 체결되면 ${num(sl)} · TP/SL을 부분(Partial)으로, 이 수량만`, true)}
+          ${row('손절되면 (1R)', `<span class="neg">−${man(R1)}</span>`, `잔고의 ${(R1 / cap() * 100).toFixed(1)}%`)}
+          ${row('익절가 (TP)', `체결가 ${dir > 0 ? '+' : '−'} ${num(3 * stopDist)}`, `지금가로 체결되면 ${num(price + dir * 3 * stopDist)} · 절반 ${(halfQ(k, qty)).toFixed(k === 'BTC' ? 3 : 2)} ${k}만 부분(Partial)으로`, true)}
+          ${row('정리', '반대 교차 또는 손절', '반대로 교차한 일봉이 마감하면 남은 수량만 시장가로 정리')}
+        </div></div>`;
+    }
+    if (e.pos) {
+      const tr = e.pos, dir = tr.dir, nowR = dir * (price - tr.e) / tr.r1, lockR = dir * (tr.stop - tr.e) / tr.r1, moved = tr.prevStop != null && tr.stop !== tr.prevStop;
+      const hf = tr.tpI != null ? 0.5 : 0, mix = x => (hf ? hf * dir * (tr.tpPx / tr.e - 1) : 0) + (1 - hf) * dir * (x / tr.e - 1);
+      const notional = part * L4 * tr.size, pnl = notional * mix(price), gap = (e.F[i] / e.L[i] - 1) * 100, nowRb = mix(price) * tr.e / tr.r1, lockRb = mix(tr.stop) * tr.e / tr.r1;
+      return `<div class="card">${head}
+        <div class="action" style="--c:${col(dir)}">${dirName(dir)} 보유 중 — ${moved ? '손절가 옮기기' : '그대로 두기'}</div>
+        <div class="why">${fmtD(d[tr.i0].time)} 일봉 시가 <b>${num(tr.e)}</b>에 들어간 것으로 계산합니다. 10일 EMA가 30일 EMA를 ${dir > 0 ? '아래로' : '위로'} 뚫은 채 일봉이 마감하면 정리합니다.</div>
+        <div class="order" style="--c:${col(dir)}">
+          ${row('손절가 (SL)', `${num(tr.stop)}`, moved ? `${num(tr.prevStop)} → ${num(tr.stop)}으로 ${dir > 0 ? '올리세요' : '내리세요'} (이 규칙의 부분 손절)` : '어제와 같음 — 수정할 것 없음', true)}
+          ${row('익절가 (TP)', hf ? '절반 익절 완료' : num(tr.tp), hf ? `${num(tr.tpPx)}에서 절반 익절 · 손절 수량을 남은 절반으로` : '3R · 수량의 절반만 (부분 익절)')}
+          ${row('지금', `<span class="${cls(nowRb)}">${rr(nowRb)}</span>`, `평가 손익 약 ${man(pnl)} (이 페이지 기준 추정)`)}
+          ${row('손절되면', `<span class="${cls(lockRb)}">${rr(lockRb)}</span>`, lockRb >= 0 ? '이익이 확정된 상태' : '손실로 끝남')}
+          ${row('EMA 간격', `${gap >= 0 ? '+' : '−'}${Math.abs(gap).toFixed(1)}%`, emaRow)}
+        </div>
+        <div class="ok">다음 판단: ${nextJudge} 일봉 마감.</div></div>`;
+    }
+    const gap = (e.F[i] / e.L[i] - 1) * 100, dir = gap >= 0 ? -1 : 1;
+    return `<div class="card">${head}
+      <div class="action" style="--c:${col(dir)}">알림 기다리기</div>
+      <div class="why">10일 EMA가 30일 EMA보다 <b>${Math.abs(gap).toFixed(1)}% ${gap >= 0 ? '위' : '아래'}</b>에 있습니다. ${gap >= 0 ? '아래로 뚫고 일봉이 마감하면 숏' : '위로 뚫고 일봉이 마감하면 롱'} 알림이 옵니다.</div>
+      <div class="order" style="--c:${col(dir)}">
+        ${row('EMA', emaRow, '일봉 종가 기준')}
+        ${row('다음 판단', nextJudge, '하루 한 번 · 바이비트에 미리 걸어 둘 주문은 없습니다')}
+      </div></div>`;
+  }
+
+  function render() {
+    if (!state.sys.BTC) return;
+    $('todo').innerHTML = COINS.map(card).join('');
+    $('todo2').innerHTML = COINS.map(emaCard).join('');
+    $('fx').textContent = state.fx ? `≈ ${krw(cap() * state.fx)} (1 USDT = ${state.fx.toLocaleString('ko-KR')}원)` : '';
+    const L4 = lev(); $('levwarn').style.display = L4 >= 4 ? '' : 'none';
+    $('levwarn').innerHTML = `지금 배수 ${L4}배는 과거 검증에서 3배보다 더 벌었지만 최대 낙폭이 더 깊었습니다(4배 −55%, 5배 −64%, 3배 −44%). 아래 '목표' 표를 참고하세요.`;
+    // 국면
+    const bt = state.daily.BTC, lastDay = [...bt.keys()].sort().slice(-1)[0], r = bt.get(lastDay);
+    $('regime').style.setProperty('--c', r.up ? C.long : C.short);
+    $('regime').textContent = `시장 국면: ${r.up ? '상승 (롱만)' : '하락 (숏만)'} · 비트코인 100일선 ${pct(r.ratio)}`;
+    // 목표
+    const c0 = cap() * (state.fx || 1450), g = [1e8, 1e9, 5e9].find(x => c0 < x) || 5e9;
+    $('goal').innerHTML = `<div class="small">지금 <b>${krw(c0)}</b> → 다음 목표 <b>${krw(g)}</b> (${(g / c0).toFixed(1)}배 남음)</div>
+      <div class="bar"><span style="width:${Math.min(100, c0 / g * 100).toFixed(1)}%"></span></div>
+      <div class="rnote"><span>${krw(c0)}</span><span>${(c0 / g * 100).toFixed(1)}%</span><span>${krw(g)}</span></div>`;
+    // 최근 거래
+    const all = COINS.flatMap(k => [...state.sys[k].trades.map(t => ({ k, t, d: state.h4[k], sys: '4시간' })), ...state.ema[k].trades.map(t => ({ k, t, d: state.dc[k], sys: 'EMA' }))])
+      .sort((a, b) => b.d[b.t.exitI].time - a.d[a.t.exitI].time).slice(0, 16);
+    $('trades').innerHTML = all.map(({ k, t, d, sys }) => `<tr><td class="faint">${sys}</td><td>${NAME[k]}</td><td style="color:${t.dir > 0 ? C.long : C.short};font-weight:700">${t.dir > 0 ? '롱' : '숏'}</td>
+      <td>${fmtD(d[t.entryI].time)}</td><td>${fmtD(d[t.exitI].time)}</td><td class="rt">${num(t.entry)}</td><td class="rt">${num(t.exit)}</td>
+      <td class="rt"><b class="${cls(t.R)}">${rr(t.R)}</b></td></tr>`).join('') || '<tr><td colspan="8" class="muted">이 기간에 끝난 거래가 없습니다</td></tr>';
+  }
+
+  // ---------- 차트 ----------
+  const chart = LC.createChart($('chart'), {
+    layout: { background: { color: '#0e1014' }, textColor: C.text, fontFamily: 'inherit', fontSize: 12 },
+    grid: { vertLines: { color: C.grid }, horzLines: { color: C.grid } },
+    rightPriceScale: { borderColor: C.line, minimumWidth: 90, scaleMargins: { top: .12, bottom: .08 } },
+    timeScale: { borderColor: C.line, rightOffset: 6, timeVisible: true },
+    crosshair: { mode: LC.CrosshairMode.Normal },
+    localization: { locale: 'ko-KR', dateFormat: 'yyyy-MM-dd' }, autoSize: true,
+  });
+  const sC = chart.addCandlestickSeries({ upColor: C.up, downColor: C.down, borderVisible: false, wickUpColor: C.up, wickDownColor: C.down });
+  const ln = (color, w, ex = {}) => chart.addLineSeries(Object.assign({ color, lineWidth: w, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false }, ex));
+  const sMa = ln(C.ma, 1.5);
+  let extra = [], plines = [];
+  function drawChart() {
+    const k = state.coin, d = state.h4[k], s = state.sys[k], me = state.daily[k];
+    if (!d) return;
+    const pf = { type: 'custom', minMove: k === 'BTC' ? 0.1 : 0.01, formatter: x => num(x) };
+    sC.applyOptions({ priceFormat: pf });
+    sC.setData(d.map(({ time, open, high, low, close }) => ({ time, open, high, low, close })));
+    sMa.setData(d.map(x => { const m = me.get(dayKey(x.time))?.ma; return m == null ? { time: x.time } : { time: x.time, value: m }; }));
+    extra.forEach(x => chart.removeSeries(x)); extra = [];
+    const seg = (arr, colorAt, style) => { let cur = [], cc = null;
+      const flush = () => { if (cur.length) { const x = ln(cc, 2, { lineType: LC.LineType.WithSteps, lineStyle: style, priceFormat: pf }); x.setData(cur); extra.push(x); } cur = []; };
+      arr.forEach((v, i) => { const c2 = v == null ? null : colorAt(i); if (v == null || (cur.length && c2 !== cc)) flush(); if (v != null) { cc = c2; cur.push({ time: d[i].time, value: v }); } }); flush(); };
+    seg(s.stopLine, i => s.sideAt[i] > 0 ? C.long : C.short, LC.LineStyle.Solid);
+    seg(s.hiN.map((v, i) => s.sideAt[i] ? null : v), () => 'rgba(200,206,220,.35)', LC.LineStyle.Dashed);
+    seg(s.loN.map((v, i) => s.sideAt[i] ? null : v), () => 'rgba(200,206,220,.35)', LC.LineStyle.Dashed);
+    const mk = [];
+    s.trades.forEach(t => {
+      mk.push({ time: d[t.entryI].time, position: t.dir > 0 ? 'belowBar' : 'aboveBar', color: t.dir > 0 ? C.long : C.short, shape: t.dir > 0 ? 'arrowUp' : 'arrowDown', text: t.dir > 0 ? '롱' : '숏' });
+      mk.push({ time: d[t.exitI].time, position: t.dir > 0 ? 'aboveBar' : 'belowBar', color: '#aab1c2', shape: 'circle', text: rr(t.R) });
+    });
+    if (s.pos) mk.push({ time: d[s.pos.i0].time, position: s.pos.dir > 0 ? 'belowBar' : 'aboveBar', color: s.pos.dir > 0 ? C.long : C.short, shape: s.pos.dir > 0 ? 'arrowUp' : 'arrowDown', text: (s.pos.dir > 0 ? '롱' : '숏') + ' 보유 중' });
+    // EMA 규칙: 일봉 EMA 10·30 (마감된 일봉 값을 4시간봉에 계단으로), 거래 표시는 E
+    const e = state.ema[k], dc = state.dc[k], di = new Map(dc.map((x, j) => [dayOf(x.time - 9 * 3600), j]));
+    const emaAt = arr => d.map(x => { const j = di.get(dayKey(x.time)); return j == null ? null : arr[j]; });
+    const eF = ln(C.emaF, 1.5, { priceFormat: pf }), eL = ln(C.emaS, 1.5, { priceFormat: pf });
+    eF.setData(emaAt(e.F).map((v, j) => v == null ? { time: d[j].time } : { time: d[j].time, value: v }));
+    eL.setData(emaAt(e.L).map((v, j) => v == null ? { time: d[j].time } : { time: d[j].time, value: v }));
+    extra.push(eF, eL);
+    const has = new Set(d.map(x => x.time));
+    e.trades.forEach(t => {
+      mk.push({ time: dc[t.entryI].time, position: t.dir > 0 ? 'belowBar' : 'aboveBar', color: t.dir > 0 ? C.long : C.short, shape: t.dir > 0 ? 'arrowUp' : 'arrowDown', text: 'E' + (t.dir > 0 ? '롱' : '숏') });
+      mk.push({ time: dc[t.exitI].time + (t.why === 'cross' ? 86400 : 0), position: t.dir > 0 ? 'aboveBar' : 'belowBar', color: '#c9a8ff', shape: 'circle', text: 'E ' + rr(t.R) });
+    });
+    if (e.pos) mk.push({ time: dc[e.pos.i0].time, position: e.pos.dir > 0 ? 'belowBar' : 'aboveBar', color: e.pos.dir > 0 ? C.long : C.short, shape: e.pos.dir > 0 ? 'arrowUp' : 'arrowDown', text: 'E' + (e.pos.dir > 0 ? '롱' : '숏') + ' 보유 중' });
+    sC.setMarkers(mk.filter(m => has.has(m.time)).sort((a, b) => a.time - b.time));
+    plines.forEach(x => sC.removePriceLine(x)); plines = [];
+    const p = s.plan;
+    if (p.type === 'watch') {
+      plines.push(sC.createPriceLine({ price: p.lv, color: p.dir > 0 ? C.long : C.short, lineWidth: 2, lineStyle: LC.LineStyle.Dashed, axisLabelVisible: true, title: '기준선(봉 마감)' }));
+    } else if (p.type === 'hold') {
+      plines.push(sC.createPriceLine({ price: p.stop, color: p.dir > 0 ? C.long : C.short, lineWidth: 2, lineStyle: LC.LineStyle.Dashed, axisLabelVisible: true, title: '4시간 손절' }));
+    }
+    if (p.type === 'hold' && s.pos.tp && s.pos.tpI == null) plines.push(sC.createPriceLine({ price: s.pos.tp, color: '#f5c542', lineWidth: 1, lineStyle: LC.LineStyle.Dashed, axisLabelVisible: true, title: '4시간 익절(절반)' }));
+    if (e.pos && e.pos.tp && e.pos.tpI == null) plines.push(sC.createPriceLine({ price: e.pos.tp, color: '#c9a8ff', lineWidth: 1, lineStyle: LC.LineStyle.Dashed, axisLabelVisible: true, title: 'EMA 익절(절반)' }));
+    if (e.pos) plines.push(sC.createPriceLine({ price: e.pos.stop, color: '#c9a8ff', lineWidth: 2, lineStyle: LC.LineStyle.Dotted, axisLabelVisible: true, title: 'EMA 손절' }));
+    $('legend').innerHTML = `<span><b style="color:var(--text)">${NAME[k]} 4시간봉</b></span><span><span class="sw" style="border-color:${C.ma}"></span>100일선</span>
+      <span><span class="sw d" style="border-color:#c8cedc"></span>20일 최고·최저 (기준선)</span><span><span class="sw" style="border-color:${C.long}"></span>롱 손절선</span><span><span class="sw" style="border-color:${C.short}"></span>숏 손절선</span>
+      <span><span class="sw" style="border-color:${C.emaF}"></span>EMA 10일</span><span><span class="sw" style="border-color:${C.emaS}"></span>EMA 30일</span>`;
+    const n = d.length; chart.timeScale().setVisibleLogicalRange({ from: n - 360, to: n + 6 });
+  }
+  $('tabs').addEventListener('click', e => { const b = e.target.closest('[data-k]'); if (!b) return; state.coin = b.dataset.k;
+    document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('on', x === b)); drawChart(); });
+
+  load().catch(e => { $('status').innerHTML = `<span style="color:#ff9b9b">${e.message}</span>`; });
+  setInterval(refreshTick, 60 * 1000);
+  setInterval(() => { if (!document.hidden) load().catch(() => {}); }, 10 * 60 * 1000);
+})();
+</script>
+</body>
+</html>
