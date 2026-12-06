@@ -287,8 +287,35 @@
   // 4시간봉(한국시간 초) → 그 봉이 마감될 때 이미 마감된 마지막 바이비트 일봉(UTC 날짜)
   const dayKey = t => dayOf(Math.floor((t - 9 * 3600 + 14400) / 86400) * 86400 - 86400);
 
+  // ---------- 펀딩비 과열 필터 (2026-12-06~, alert/rules.js와 같은 규칙·같은 OKX 자료) ----------
+  // 신호 봉 마감까지 최근 7일(21번) 평균 펀딩비: 롱인데 +0.03% 초과, 숏인데 0 미만이면 '몰린 쪽' → 그 신호는 건너뜀 (규칙상 끝날 때까지 그 규칙은 쉼)
+  const FUND_FROM = Date.UTC(2026, 11, 6, 14) / 1000, FUND_LONG = 0.0003, FUND_SHORT = 0;
+  async function fundingOKX(k) {
+    const j = await getJSON(`https://www.okx.com/api/v5/public/funding-rate-history?instId=${k}-USDT-SWAP&limit=100`);
+    return j.data.map(x => [+x.fundingTime / 1000, +(x.realizedRate || x.fundingRate)]).sort((a, b) => a[0] - b[0]);
+  }
+  function fundAvg(k, tUtc) { const f = state.fund?.[k]; if (!f) return null; const L = f.filter(x => x[0] <= tUtc); if (L.length < 21 || tUtc - L.at(-1)[0] > 12 * 3600) return null; return L.slice(-21).reduce((a, x) => a + x[1], 0) / 21; }
+  const crowdOf = (f, dir) => f != null && (dir > 0 ? f > FUND_LONG : f < FUND_SHORT);
+  // sigK: 신호 봉 시작(한국시간 초), bar: 4시간 14400 / 일봉 86400
+  function fundSkip(k, sigK, bar, dir) { const close = sigK - 9 * 3600 + bar; if (close < FUND_FROM) return null; const f = fundAvg(k, close); return crowdOf(f, dir) ? { f } : null; }
+  const fpct = f => f == null ? '확인 못 함' : (f >= 0 ? '+' : '−') + Math.abs(f * 100).toFixed(4) + '%';
+  function fundRow(k, dir, row) {      // 지금 신호가 나오면 건너뛸지
+    const f = fundAvg(k, Date.now() / 1000), c = crowdOf(f, dir);
+    return row('펀딩비 7일 평균', fpct(f), f == null ? '불러오지 못함 — 신호가 나오면 봇 메시지를 따르세요' : c ? `<b class="neg">${dir > 0 ? '롱' : '숏'} 과열 — 지금 신호가 나오면 건너뜀</b> (기준: 롱 +0.03% 초과, 숏 0 미만)` : `정상 — 신호가 나오면 진입 (롱은 +0.03% 넘으면, 숏은 0 아래면 건너뜀)`);
+  }
+  function skipCard(head, k, dir, sysName, sigText, sk, nowRb) {
+    return `<div class="card">${head}
+      <div class="action" style="--c:var(--faint)">⏸ ${dir > 0 ? '롱' : '숏'} 신호 건너뜀 — 펀딩비 과열</div>
+      <div class="why">${sigText} 그런데 신호 때 최근 7일 평균 펀딩비가 <b>${fpct(sk.f)}</b>로 이미 ${dir > 0 ? '롱' : '숏'}이 몰린 상태였습니다. 과거 5년 반 동안 이런 진입은 평균 −0.4R이라 <b>들어가지 않습니다.</b></div>
+      <div class="order" style="--c:var(--faint)">
+        <div class="r"><span class="k">할 일</span><span class="v">주문하지 않기<small>이 신호가 규칙상 끝날 때까지 ${sysName}은 쉽니다</small></span></div>
+        ${nowRb != null ? `<div class="r"><span class="k">들어갔다면 지금</span><span class="v num"><span class="${cls(nowRb)}">${rr(nowRb)}</span><small>참고용 · 실제로는 안 들어감</small></span></div>` : ''}
+      </div></div>`;
+  }
+
   async function load() {
     $('status').textContent = '불러오는 중…';
+    state.fund = {}; for (const k of COINS) { try { state.fund[k] = await fundingOKX(k); } catch (e) { state.fund[k] = null; } }
     const [dB, dE, hB, hE] = await Promise.all([
       candles('BTCUSDT', 'D'), candles('ETHUSDT', 'D'), candles('BTCUSDT', '240'), candles('ETHUSDT', '240'), tickers()]);
     const doneD = c => c.filter(x => x.time + 86400 <= nowKst()); // 마감된 일봉만
@@ -343,11 +370,15 @@
           ${row('들어가면 손절', `진입가 ${dir > 0 ? '−' : '+'} ${num(p.stopDist)}`, `기준선 가격에 들어가면 약 ${num(sl)} · ATR의 2.5배 (${pct(p.stopDist / p.lv)}) · 실제 체결가에 이 거리를 더합니다`)}
           ${row('예상 수량', `${qty.toFixed(k === 'BTC' ? 3 : 2)} ${k}`, `기준선 가격으로 계산 · 잔고 1/4 ${man(part)} × ${L4}배 × 비중 ${(p.size * 100).toFixed(1)}% = ${man(part * L4 * p.size)} → 수량 단위로 내려 포지션 ${man(notional)}`)}
           ${row('손절되면 (1R)', `<span class="neg">−${man(R1)}</span>`, `잔고의 ${(R1 / cap() * 100).toFixed(1)}% · 수수료 포함`)}
+          ${fundRow(k, dir, row)}
         </div>
         <div class="ok">다음 판단: ${nextClose()} 봉 마감. 바이비트에 미리 걸어 둘 주문은 없습니다.</div>
       </div>`;
     }
 
+    { const sg = p.type === 'enter' ? { i: p.sigI, dir: p.dir } : p.type === 'hold' ? { i: s.pos.sigI, dir: s.pos.dir } : null, sk = sg && fundSkip(k, d[sg.i].time, 14400, sg.dir);
+      if (sk) { const tr = s.pos, hf = tr && tr.tpI != null ? 0.5 : 0, nowRb = tr ? ((hf ? hf * tr.dir * (tr.tpPx / tr.e - 1) : 0) + (1 - hf) * tr.dir * (price / tr.e - 1)) * tr.e / tr.r1 : null;
+        return skipCard(head, k, sg.dir, '4시간 규칙', `${fmt(d[sg.i].time + 14400)}에 마감한 4시간봉에서 ${sg.dir > 0 ? '롱' : '숏'} 신호가 나왔습니다.`, sk, nowRb); } }
     if (p.type === 'enter') {
       const dir = p.dir, sl = price - dir * p.stopDist, qty = qtyOf(p.size, price), notional = qty * price;
       const R1 = notional * (p.stopDist / price + 0.002), liq = price * (1 - dir * (1 / L4 - 0.005));
@@ -394,6 +425,9 @@
     const qtyOf = (size, px) => Math.floor(part * L4 * size / px / QSTEP[k]) * QSTEP[k];
     const nextJudge = fmt(d[i].time + 86400 * 2);   // 다음 일봉 마감 (한국 오전 9시)
     const emaRow = `10일 EMA ${num(e.F[i])} · 30일 EMA ${num(e.L[i])}`;
+    { const sg = e.pend ? { i: e.pend.sigI, dir: e.pend.dir } : e.pos ? { i: e.pos.sigI, dir: e.pos.dir } : null, sk = sg && fundSkip(k, d[sg.i].time, 86400, sg.dir);
+      if (sk) { const tr = e.pos, hf = tr && tr.tpI != null ? 0.5 : 0, nowRb = tr ? ((hf ? hf * tr.dir * (tr.tpPx / tr.e - 1) : 0) + (1 - hf) * tr.dir * (price / tr.e - 1)) * tr.e / tr.r1 : null;
+        return skipCard(head, k, sg.dir, 'EMA 규칙', `${fmt(d[sg.i].time + 86400)}에 마감한 일봉에서 10일·30일 EMA가 교차해 ${sg.dir > 0 ? '롱' : '숏'} 신호가 나왔습니다.`, sk, nowRb); } }
     if (e.pend) {
       const dir = e.pend.dir, stopDist = Math.abs(d[i].close - e.pend.stopRef), sl = price - dir * stopDist, qty = qtyOf(e.pend.size, price), notional = qty * price, R1 = notional * (stopDist / price + 0.002);
       return `<div class="card">${head}
@@ -431,6 +465,7 @@
       <div class="order" style="--c:${col(dir)}">
         ${row('EMA', emaRow, '일봉 종가 기준')}
         ${row('다음 판단', nextJudge, '하루 한 번 · 바이비트에 미리 걸어 둘 주문은 없습니다')}
+        ${fundRow(k, dir, row)}
       </div></div>`;
   }
 
@@ -457,7 +492,7 @@
     // 최근 거래
     const all = COINS.flatMap(k => [...state.sys[k].trades.map(t => ({ k, t, d: state.h4[k], sys: '4시간' })), ...state.ema[k].trades.map(t => ({ k, t, d: state.dc[k], sys: 'EMA' }))])
       .sort((a, b) => b.d[b.t.exitI].time - a.d[a.t.exitI].time).slice(0, 16);
-    const openRows = COINS.flatMap(k => [[state.sys[k].pos, state.h4[k], '4시간'], [state.ema[k].pos, state.dc[k], 'EMA']].filter(([p]) => p).map(([tr, d, sys]) => {
+    const openRows = COINS.flatMap(k => [[state.sys[k].pos, state.h4[k], '4시간', 14400], [state.ema[k].pos, state.dc[k], 'EMA', 86400]].filter(([p, d, _, bar]) => p && !fundSkip(k, d[p.sigI].time, bar, p.dir)).map(([tr, d, sys]) => {
       const price = state.tick[k] ? state.tick[k].price : state.h4[k][state.h4[k].length - 1].close, hf = tr.tpI != null ? 0.5 : 0;
       const R = ((hf ? hf * tr.dir * (tr.tpPx / tr.e - 1) : 0) + (1 - hf) * tr.dir * (price / tr.e - 1)) * tr.e / tr.r1;
       return `<tr style="background:rgba(245,184,46,.07)"><td class="faint">${sys}</td><td>${NAME[k]}</td><td style="color:${tr.dir > 0 ? C.long : C.short};font-weight:700">${tr.dir > 0 ? '롱' : '숏'}</td>
@@ -465,7 +500,7 @@
       <td class="rt"><b class="${cls(R)}">${rr(R)}</b> <span class="faint">진행</span></td></tr>`; }));
     $('trades').innerHTML = all.map(({ k, t, d, sys }) => `<tr><td class="faint">${sys}</td><td>${NAME[k]}</td><td style="color:${t.dir > 0 ? C.long : C.short};font-weight:700">${t.dir > 0 ? '롱' : '숏'}</td>
       <td>${fmtD(d[t.entryI].time)}</td><td>${fmtD(d[t.exitI].time)}</td><td class="rt">${num(t.entry)}</td><td class="rt">${num(t.exit)}</td>
-      <td class="rt"><b class="${cls(t.R)}">${rr(t.R)}</b></td></tr>`).join('');
+      <td class="rt">${fundSkip(k, d[t.sigI].time, sys === 'EMA' ? 86400 : 14400, t.dir) ? `<span class="faint">건너뜀(펀딩) ${rr(t.R)}</span>` : `<b class="${cls(t.R)}">${rr(t.R)}</b>`}</td></tr>`).join('');
     $('trades').innerHTML = openRows.join('') + $('trades').innerHTML || '<tr><td colspan="8" class="muted">이 기간에 거래가 없습니다</td></tr>';
   }
 
