@@ -429,14 +429,19 @@
       if (sk) { const tr = e.pos, hf = tr && tr.tpI != null ? 0.5 : 0, nowRb = tr ? ((hf ? hf * tr.dir * (tr.tpPx / tr.e - 1) : 0) + (1 - hf) * tr.dir * (price / tr.e - 1)) * tr.e / tr.r1 : null;
         return skipCard(head, k, sg.dir, 'EMA 규칙', `${fmt(d[sg.i].time + 86400)}에 마감한 일봉에서 10일·30일 EMA가 교차해 ${sg.dir > 0 ? '롱' : '숏'} 신호가 나왔습니다.`, sk, nowRb); } }
     if (e.pend) {
-      const dir = e.pend.dir, stopDist = Math.abs(d[i].close - e.pend.stopRef), sl = price - dir * stopDist, qty = qtyOf(e.pend.size, price), notional = qty * price, R1 = notional * (stopDist / price + 0.002);
+      // 손절가는 신호 봉 종가 ∓ 2.5×ATR 로 가격 고정 (엔진·텔레그램 봇·데모와 같음). 늦게 들어가면 1R 크기만 달라짐
+      const dir = e.pend.dir, sl = e.pend.stopRef, stopDist = Math.abs(price - sl);
+      if (dir * (price - sl) <= 0) return `<div class="card">${head}
+        <div class="action" style="--c:${C.muted || '#888'}">⏭ ${dirName(dir)} 신호 건너뜀 — 이미 손절선 넘음</div>
+        <div class="why">${fmt(d[i].time + 86400)}에 마감한 일봉에서 ${dirName(dir)} 신호가 나왔지만, 지금 가격이 벌써 손절가 ${num(sl)}를 넘어가 있습니다. <b>주문하지 마세요.</b></div></div>`;
+      const qty = qtyOf(e.pend.size, price), notional = qty * price, R1 = notional * (stopDist / price + 0.002);
       return `<div class="card">${head}
         <div class="action" style="--c:${col(dir)}">📈 ${dirName(dir)} 진입 — 지금 시장가</div>
         <div class="why">${fmt(d[i].time + 86400)}에 마감한 일봉에서 10일 EMA가 30일 EMA를 ${dir > 0 ? '위로' : '아래로'} 뚫었습니다. <b>12시간이 지났으면 건너뜁니다.</b></div>
         <div class="order" style="--c:${col(dir)}">
           ${row('주문', `시장가 ${dir > 0 ? '매수(롱)' : '매도(숏)'}`, `양방향 모드 · ${dir > 0 ? 'Open Long' : 'Open Short'}`)}
           ${row('수량', `${qty.toFixed(k === 'BTC' ? 3 : 2)} ${k}`, `잔고 1/4 ${man(part)} × ${L4}배 × 비중 ${(e.pend.size * 100).toFixed(1)}% = ${man(part * L4 * e.pend.size)} → 수량 단위로 내려 포지션 ${man(notional)}`, true)}
-          ${row('손절가 (SL)', `체결가 ${dir > 0 ? '−' : '+'} ${num(stopDist)}`, `지금가로 체결되면 ${num(sl)} · TP/SL을 부분(Partial)으로, 이 수량만`, true)}
+          ${row('손절가 (SL)', `${num(sl)} (고정)`, `신호 봉 종가 ${dir > 0 ? '−' : '+'} ATR의 2.5배 · 체결가와 상관없이 이 가격 · TP/SL을 부분(Partial)으로, 이 수량만`, true)}
           ${row('손절되면 (1R)', `<span class="neg">−${man(R1)}</span>`, `잔고의 ${(R1 / cap() * 100).toFixed(1)}%`)}
           ${row('익절가 (TP)', `체결가 ${dir > 0 ? '+' : '−'} ${num(3 * stopDist)}`, `지금가로 체결되면 ${num(price + dir * 3 * stopDist)} · 절반 ${(halfQ(k, qty)).toFixed(k === 'BTC' ? 3 : 2)} ${k}만 부분(Partial)으로`, true)}
           ${row('정리', '반대 교차 또는 손절', '반대로 교차한 일봉이 마감하면 남은 수량만 시장가로 정리')}
